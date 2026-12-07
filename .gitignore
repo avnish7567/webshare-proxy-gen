@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Runtime & sensitive data
+data/accounts.txt
+data/emptyacc.txt
+data/genproxy.txt
+data/proxy.txt
+data/proxies.txt
+*.log
