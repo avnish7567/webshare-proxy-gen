@@ -13,6 +13,12 @@ An open-source, lightweight **Webshare proxy generator** and **automated account
 
 ---
 
+## 📸 Preview
+
+![Webshare Gen Preview](assets/preview.png)
+
+---
+
 ## ✨ Key Features
 
 - **100% Request & API-Driven:** Fast, lightweight Python `requests` implementation without heavy browser automation dependencies.
