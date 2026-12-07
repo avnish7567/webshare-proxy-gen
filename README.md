@@ -18,9 +18,7 @@ An open-source, lightweight **Webshare proxy generator** and **automated account
 - **100% Request & API-Driven:** Fast, lightweight Python `requests` implementation without heavy browser automation dependencies.
 - **Multi-Provider Temp Mail Fallback:** Automatically rotates between `mail.tm`, `orvionx.tech`, and `meowmail.in` to bypass single-provider rate limits (`429 Too Many Requests`).
 - **One-Time Captcha Solve & Auto-Bypass:** Solve the reCAPTCHA just once and `SharedCaptchaProvider` automatically reuses the token to bypass subsequent captchas across accounts (only re-solving if Webshare rejects it).
-- **Flexible reCAPTCHA v2 Handling:**
-  - **Manual Mode:** Opens a minimal local `127.0.0.1` HTML tab in Chrome with the reCAPTCHA widget and posts the solved token back automatically.
-  - **Automated Mode (NopeCHA):** Optional automated reCAPTCHA v2 token solving via the NopeCHA API.
+- **Local Captcha Tab:** Opens a minimal local `127.0.0.1` HTML tab in Chrome with the reCAPTCHA widget and posts the solved token back automatically.
 - **Multi-Threaded Proxy Generation:** Run concurrent account creation workers with `--threads` for faster proxy harvesting.
 - **Smart Proxy Rotation & Output Management:**
   - Reads input generation proxies from `data/proxy.txt` and rotates automatically on dead or throttled proxies.
@@ -108,8 +106,7 @@ Customize default settings at the top of [`main.py`](main.py):
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `CAPTCHA_MODE` | `"manual"` (local Chrome tab) or `"nopecha"` | `"manual"` |
-| `NOPECHA_API_KEY` | API key for NopeCHA automated solving | `""` |
+| `CAPTCHA_MODE` | Captcha solving mode (`"manual"` local Chrome tab) | `"manual"` |
 | `MAIL_PROVIDER_ORDER` | Temp mail fallback order | `["mailtm", "orvion", "meowmail"]` |
 | `WEBSHARE_PASSWORD` | Password used for newly registered accounts | `"YourSecurePass_2026!"` |
 | `ACCOUNT_TIME_BUDGET` | Max seconds per account before skipping | `300` |
