@@ -1,17 +1,3 @@
-#!/usr/bin/env python3
-"""
-Webshare auto-registration + email verification (concept script)
-Dependencies: pip install requests   (no browser automation / no playwright)
-
-Flow (100% request/API based, except the manual captcha HTML tab):
-  * Webshare signup page -> fetched with requests to get the captcha sitekey
-  * Local HTML tab       -> tiny 127.0.0.1 server + small Chrome window shows
-                            the reCAPTCHA widget; solving it POSTs the token
-                            back to the script, which then continues
-  * mail.tm              -> temporary inbox (create account, poll, read body)
-  * Webshare API v2      -> registration + activation + free proxy list
-"""
-
 import argparse
 import base64
 import html
