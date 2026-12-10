@@ -149,7 +149,7 @@ Need help or want to contribute? [🔗 https://discord.gg/lunaboosts](https://di
 If you find this bot helpful, consider supporting us:
 
 - **LTC:** `LhGiZyEi3ZhBitBikQiWh5hnxuu2d8y3MW`
-
+- **Shop** : https://luna-boosts.mysellauth.com/
 ---
 
 ## ⚠️ Disclaimer
