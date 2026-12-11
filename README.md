@@ -33,7 +33,7 @@ An open-source, lightweight **Webshare proxy generator** and **automated account
 - **API Token Reuse:** Skip captcha and registration by reusing saved Webshare API tokens (`--reuse-saved`, `--token`, or `--tokens-file`).
 
 ---
-# Note : Webshare banned mail.tm domain , replace it with any ai (I'll change it soon)
+# Note : Webshare banned mail.tm domain , replace it with any mail service (I'll change it soon)
 ---
 ## 📁 Project Structure
 
