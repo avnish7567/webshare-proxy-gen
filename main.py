@@ -21,82 +21,51 @@ import requests
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from pathlib import Path
 
-                                                     
-                                                   
 WEBSHARE_API_BASE = "https://proxy.webshare.io/api/v2"
 REGISTER_URL = f"{WEBSHARE_API_BASE}/register/"
 ACTIVATION_STATUS_URL = f"{WEBSHARE_API_BASE}/activation/"
 ACTIVATION_COMPLETE_URL = f"{WEBSHARE_API_BASE}/activation/complete/"
 
-                                                                            
 WEBSHARE_SITEKEY = "6LeHZ6UUAAAAAKat_YS--O2tj_by3gv3r_l03j9d"
 WEBSHARE_SITEURL = "https://dashboard.webshare.io/register/"
 
-                                                                                 
-                                                                           
 WEBSHARE_API_TOKEN = ""
 
-                                                              
-                                                                               
-                                                                              
-                         
 
-                                                                                                                   
 NOPECHA_API_BASE = "https://api.nopecha.com"
-NOPECHA_API_KEY = ""                                                                                                    
-NOPECHA_SOLVE_TIMEOUT = 120           
-NOPECHA_POLL_SECONDS = 3           
-NOPECHA_PROXY = ""                                                              
-NOPECHA_USERAGENT = ""                                                   
+NOPECHA_API_KEY = ""
+NOPECHA_SOLVE_TIMEOUT = 120
+NOPECHA_POLL_SECONDS = 3
+NOPECHA_PROXY = ""
+NOPECHA_USERAGENT = ""
 
-                                                                                 
 RECAPTCHA_TOKEN = ""
 
-                       
-                                                                           
-                                                                           
-                                                                         
-                                                                
 CAPTCHA_MODE = "manual"
-CAPTCHA_TAB_TIMEOUT = 180                                                                                 
+CAPTCHA_TAB_TIMEOUT = 180
 
 
-                                     
 MAILTM_API_BASE = "https://api.mail.tm"
 MAILTM_POLL_INTERVAL = 1
 
-                                                                          
-                                                                       
-                                                  
 MAIL_PROVIDER_ORDER = ["mailtm", "orvion", "meowmail"]
-                                        
 ORVION_API_BASE = "https://orvionx.tech/api"
 ORVION_PREFERRED_DOMAIN = "orvionx.tech"
-                                                                         
 MEOWMAIL_API_BASE = "https://api.meowmail.in/api/v1"
-MEOWMAIL_API_KEY = ""                                    
+MEOWMAIL_API_KEY = ""
 MEOWMAIL_DOMAIN = "meowmail.in"
 
-                                                                                     
-                                                          
-WEBSHARE_PASSWORD = "YourSecurePass_2026!"                           
-                                                          
+WEBSHARE_PASSWORD = "YourSecurePass_2026!"
 MAIL_TIMEOUT = 180
-                                                                            
-                                                                  
 REQUEST_TIMEOUT = 15
-                                                                            
-                                                                             
-                                                                       
+REGISTER_TIMEOUT = (10, 40)
+REGISTER_RETRY_DELAYS = (2, 5, 10)
 ACCOUNT_TIME_BUDGET = 300
 
-                                                                     
 WEBSHARE_LINK_RE = re.compile(r"https?://[^\s\"'<>]*webshare[^\s\"'<>]*", re.I)
-                                                                             
 ACTIVATION_TOKEN_PATH_RE = re.compile(r"/(?:activation|activate)/([^/?#]+)", re.I)
 
 
-                                                                                
 _USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
 
@@ -105,19 +74,16 @@ def _c(code: str, text: str) -> str:
 
 
 def log(label: str, stage: str, msg: str, color: str = "36") -> None:
-    """One clean staged line: `[label] STAGE    message` (colored on a TTY)."""
     tag = f"[{label}] " if label else ""
     print(f"{tag}{_c(color, stage.ljust(9))} {msg}", flush=True)
 
 
 def _short(text, limit: int = 140) -> str:
-    """First line of an error, truncated - keeps worker failures one-liners."""
     line = str(text).splitlines()[0] if str(text).splitlines() else ""
     return line if len(line) <= limit else line[:limit] + "..."
 
 
 def _proxy_host_label(proxy_url: str) -> str:
-    """`host:port` of a proxy URL for logs (never logs credentials)."""
     if not proxy_url:
         return "direct"
     parsed = urlparse(proxy_url)
@@ -125,13 +91,11 @@ def _proxy_host_label(proxy_url: str) -> str:
     return f"{host}:{parsed.port}" if parsed.port else host
 
 
-                                                                       
 class MailTMError(Exception):
-    """Raised when the mail.tm API returns an error."""
+    pass
 
 
 class MailTMClient:
-    """Minimal mail.tm API client built directly on requests."""
 
     def __init__(
         self,
@@ -179,7 +143,6 @@ class MailTMClient:
 
     @staticmethod
     def _members(data) -> list[dict]:
-        """mail.tm returns either a plain list or a Hydra collection."""
         if isinstance(data, list):
             return data
         if isinstance(data, dict):
@@ -197,7 +160,6 @@ class MailTMClient:
         )
 
     def create_account(self) -> str:
-        """Create a random mailbox and log in. Returns the email address."""
         domain = self._pick_domain()
         address = (
             self._random_string(10, string.ascii_lowercase + string.digits)
@@ -260,19 +222,11 @@ class MailTMClient:
         timeout: float = MAIL_TIMEOUT,
         interval: float = MAILTM_POLL_INTERVAL,
     ) -> dict:
-        """Poll until a matching message arrives, or raise TimeoutError.
-
-        Only page 1 is polled (newest first): these mailboxes are fresh and
-        only ever receive the verification email, so this halves requests
-        versus walking every page each poll.
-        """
         deadline = time.monotonic() + timeout
         while True:
             try:
                 messages = self.get_messages(page=1)
             except MailTMError:
-                                                                               
-                                                             
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"No matching message within {timeout} seconds")
                 time.sleep(interval)
@@ -285,14 +239,11 @@ class MailTMClient:
             time.sleep(interval)
 
 
-
-                                                                                     
 class MailServiceError(Exception):
-    """Raised when Orvion/MeowMail returns an error."""
+    pass
 
 
 def _payload_items(payload) -> list[dict]:
-    """List items from a provider payload (bare list or wrapped in data/results/...)."""
     if isinstance(payload, list):
         return [item for item in payload if isinstance(item, dict)]
     if isinstance(payload, dict):
@@ -304,7 +255,6 @@ def _payload_items(payload) -> list[dict]:
 
 
 def _payload_data(payload) -> dict:
-    """Inner `data` dict of an Orvion/Meow-style envelope (falls back to payload)."""
     if isinstance(payload, dict):
         inner = payload.get("data")
         if isinstance(inner, dict):
@@ -316,7 +266,6 @@ def _payload_data(payload) -> dict:
 
 
 def _normalize_sender(value) -> dict:
-    """Normalize a From value (dict or 'Name <a@b>' string) to {address, name}."""
     if isinstance(value, dict):
         return {
             "address": str(value.get("address") or value.get("email") or ""),
@@ -330,7 +279,6 @@ def _normalize_sender(value) -> dict:
 
 
 def _normalize_message(raw: dict) -> dict:
-    """Normalize provider message summaries to {id, subject, from:{address,name}}."""
     raw = raw if isinstance(raw, dict) else {}
     sender = raw.get("from") or raw.get("sender") or raw.get("mailed_by") or ""
     return {
@@ -340,15 +288,29 @@ def _normalize_message(raw: dict) -> dict:
     }
 
 
-class OrvionMailClient:
-    """Orvion (orvionx.tech) disposable mailbox client (see /api-docs).
+def _orvion_message_body(data) -> dict:
+    data = data if isinstance(data, dict) else {}
+    text = (
+        data.get("bodyText")
+        or data.get("body_text")
+        or data.get("text")
+        or data.get("intro")
+        or data.get("snippet")
+        or ""
+    )
+    html = data.get("bodyHtml") or data.get("body_html") or data.get("html") or ""
+    if isinstance(text, list):
+        text = "\n".join(str(part) for part in text)
+    if isinstance(html, list):
+        html = "\n".join(str(part) for part in html)
+    return {
+        "text": str(text or ""),
+        "html": str(html or ""),
+        "subject": str(data.get("subject") or ""),
+    }
 
-    Flow: GET /public-domains -> POST /temp/create {domain, username,
-    password} -> accessToken; GET /temp/{token}/messages[/{id}] to read mail.
-    Same interface as MailTMClient: create_account / wait_for_message /
-    get_message / close, with messages normalized to {id, subject, from} and
-    {text, html}.
-    """
+
+class OrvionMailClient:
 
     def __init__(self, base_url: str = ORVION_API_BASE, timeout: int = REQUEST_TIMEOUT, proxy_url: str = ""):
         self.base_url = base_url.rstrip("/")
@@ -367,6 +329,8 @@ class OrvionMailClient:
         self.token: str | None = None
         self.address: str | None = None
         self.password: str | None = None
+        self._messages_by_id: dict[str, dict] = {}
+        self._fallback_warned = False
 
     def close(self) -> None:
         self.session.close()
@@ -429,6 +393,10 @@ class OrvionMailClient:
 
     def get_messages(self, page: int = 1) -> list[dict]:
         items = _payload_items(self._json(self._request("GET", f"/temp/{self.token}/messages")))
+        for item in items:
+            mid = item.get("id")
+            if mid is not None:
+                self._messages_by_id[str(mid)] = item
         return [_normalize_message(item) for item in items]
 
     def wait_for_message(self, from_=None, subject=None, timeout: float = MAIL_TIMEOUT, interval: float = MAILTM_POLL_INTERVAL) -> dict:
@@ -449,25 +417,49 @@ class OrvionMailClient:
             time.sleep(interval)
 
     def get_message(self, message_id: str) -> dict:
-        data = _payload_data(
-            self._json(self._request("GET", f"/temp/{self.token}/messages/{message_id}"))
-        )
-        return {
-            "text": str(data.get("text") or data.get("intro") or ""),
-            "html": str(data.get("html") or ""),
-            "subject": str(data.get("subject") or ""),
-        }
+        path = f"/temp/{self.token}/messages/{message_id}"
+        last_err = None
+        for method in ("GET", "POST"):
+            if method == "POST" and "405" not in str(last_err or ""):
+                break
+            for attempt in range(2 if method == "GET" else 1):
+                try:
+                    resp = self._request(
+                        method, path, json_body={} if method == "POST" else None
+                    )
+                except MailServiceError as e:
+                    last_err = e
+                    if method == "GET" and "405" in str(e) and attempt == 0:
+                        time.sleep(0.5)
+                        continue
+                    break
+                except requests.RequestException as e:
+                    last_err = e
+                    break
+                body = _orvion_message_body(_payload_data(self._json(resp)))
+                if body["text"] or body["html"]:
+                    if not body["subject"]:
+                        cached = self._messages_by_id.get(str(message_id)) or {}
+                        body["subject"] = str(cached.get("subject") or "")
+                    return body
+                break
+        cached = self._messages_by_id.get(str(message_id)) or {}
+        body = _orvion_message_body(cached)
+        if body["text"] or body["html"]:
+            if not self._fallback_warned:
+                self._fallback_warned = True
+                print(
+                    "[!] Orvion message detail failed "
+                    f"({_short(last_err, 100)}); using cached message content instead.",
+                    flush=True,
+                )
+            return body
+        if last_err is not None:
+            raise last_err
+        return {"text": "", "html": "", "subject": str(cached.get("subject") or "")}
 
 
 class MeowMailClient:
-    """MeowMail (meowmail.in) disposable inbox client - anonymous tier OK.
-
-    Flow: POST /api/v1/inboxes {domain} -> {data:{address}}; GET
-    /api/v1/inboxes/{address}/emails -> {data:[{id,sender,subject}]};
-    GET /api/v1/emails/{id} -> {data:{text_body, html_body, ...}}.
-    Optional MEOWMAIL_API_KEY raises limits (anonymous works without).
-    Same normalized interface as MailTMClient.
-    """
 
     def __init__(self, base_url: str = MEOWMAIL_API_BASE, timeout: int = REQUEST_TIMEOUT, proxy_url: str = ""):
         self.base_url = base_url.rstrip("/")
@@ -561,7 +553,6 @@ MAIL_CLIENT_CLASSES = {
 
 
 def _mail_client_with_proxy(old_client, proxy_url: str):
-    """Clone a mail client (same login state) talking through a new proxy."""
     new_client = type(old_client).__new__(type(old_client))
     new_client.__dict__.update(getattr(old_client, "__dict__", {}))
     new_client.proxy_url = proxy_url
@@ -576,12 +567,6 @@ def _mail_client_with_proxy(old_client, proxy_url: str):
 
 
 def _create_mailbox(label: str, proxy_url: str, pool, deadline: float):
-    """Create a mailbox trying services in MAIL_PROVIDER_ORDER.
-
-    mail.tm first; on throttle/failure the next service (orvion, then
-    meowmail) is tried automatically - with proxy rotation between attempts.
-    Returns (client, email, webshare_proxy, mail_proxy, provider_name).
-    """
     web_proxy = proxy_url
     mail_proxy = proxy_url
     last_err = None
@@ -614,8 +599,6 @@ def _create_mailbox(label: str, proxy_url: str, pool, deadline: float):
 
     providers = [name for name in MAIL_PROVIDER_ORDER if name in MAIL_CLIENT_CLASSES]
     for provider_index, provider_name in enumerate(providers):
-                                                                         
-                                                                              
         mail_proxy = web_proxy
         cls = MAIL_CLIENT_CLASSES[provider_name]
         max_attempts = 6 if provider_name == "mailtm" else 3
@@ -628,7 +611,7 @@ def _create_mailbox(label: str, proxy_url: str, pool, deadline: float):
             except TimeoutError:
                 _close(client)
                 raise
-            except Exception as e:                                                     
+            except Exception as e:
                 last_err = e
                 _close(client)
                 _check()
@@ -649,7 +632,7 @@ def _create_mailbox(label: str, proxy_url: str, pool, deadline: float):
                     log(label, "WARN", f"{provider_name} via proxy failed ({_short(e, 80)}); retrying direct...", "33")
                     mail_proxy = ""
                     continue
-                break                 
+                break
             return client, email, web_proxy, mail_proxy, provider_name
         if provider_index < len(providers) - 1:
             log(
@@ -661,18 +644,11 @@ def _create_mailbox(label: str, proxy_url: str, pool, deadline: float):
     raise RuntimeError(f"all mail services failed: {_short(last_err, 160)}")
 
 
-                                                                       
 class NopeChError(Exception):
-    """Raised when the NopeCHA API returns an error or times out."""
+    pass
 
 
 class NopeCHASolver:
-    """Minimal NopeCHA API client: reCAPTCHA token generation.
-
-    Endpoints (per https://developers.nopecha.com/token/recaptcha2):
-        POST https://api.nopecha.com/token/ -> start a recaptcha2 job
-        GET  https://api.nopecha.com/token/ -> {key, type, id} -> {data: token}
-    """
 
     def __init__(
         self,
@@ -709,7 +685,6 @@ class NopeCHASolver:
         enterprise: bool = False,
         timeout: float = NOPECHA_SOLVE_TIMEOUT,
     ) -> str:
-        """Create a reCAPTCHA v2 token job and poll until it is solved."""
         payload = {
             "key": self.api_key,
             "type": "recaptcha2",
@@ -753,14 +728,11 @@ class NopeCHASolver:
         )
 
 
-                                                        
 def _clean_link(link: str) -> str:
-    """Strip punctuation that commonly trails a URL inside an email body."""
     return link.rstrip(".,;:)\"'<>")
 
 
 def _message_bodies(message: dict) -> tuple[str, str]:
-    """Return (text, html) bodies from a mail.tm message, normalizing html."""
     text = message.get("text") or ""
     html_body = message.get("html") or ""
     if isinstance(html_body, list):
@@ -769,17 +741,9 @@ def _message_bodies(message: dict) -> tuple[str, str]:
 
 
 def find_activation_links(text: str, html_body: str = "") -> list[str]:
-    """All Webshare links in the email, best activation candidate first.
-
-    Webshare's email service rewrites links through a click tracker
-    (e.g. http://url3364.webshare.io/ls/click?upn=...), so prefer a direct
-    dashboard activation link when present. Open-tracking pixel links
-    (/wf/open) are deprioritised below everything: they never lead anywhere.
-    """
     candidates: list[str] = []
     seen: set[str] = set()
     for body in (text or "", html_body or ""):
-                                                                                     
         for link in WEBSHARE_LINK_RE.findall(html.unescape(body)):
             link = _clean_link(link)
             if link and link not in seen:
@@ -793,15 +757,15 @@ def find_activation_links(text: str, html_body: str = "") -> list[str]:
         path = parsed.path.lower()
         value = 0
         if "/wf/open" in path:
-            value -= 30                                                  
+            value -= 30
         if re.match(r"url\d+\.webshare\.io$", host) or "/ls/click" in path:
-            value -= 5                                                      
+            value -= 5
         if "activation" in path or "activate" in path:
             value += 3
         if host == "dashboard.webshare.io":
             value += 1
         if _token_candidates_from_url(link):
-            value += 10                                                        
+            value += 10
         return (value, -idx)
 
     ranked = sorted(enumerate(candidates), key=score, reverse=True)
@@ -809,14 +773,10 @@ def find_activation_links(text: str, html_body: str = "") -> list[str]:
 
 
 def find_activation_link(text: str, html_body: str = "") -> str | None:
-    """Best activation link in the email (see find_activation_links)."""
     links = find_activation_links(text, html_body)
     return links[0] if links else None
 
 
-                                                                            
-                                                                         
-                                            
 _TOKEN_STOPWORDS = {
     "activation",
     "activate",
@@ -845,13 +805,6 @@ def _valid_token_candidate(value: str) -> bool:
 
 
 def _token_candidates_from_url(url: str, depth: int = 0) -> list[str]:
-    """Collect activation-token candidates from a (possibly wrapped) URL.
-
-    Handles: /activation/<token>/confirm/, /activation/confirm/<token>/,
-    ?activation_token=..., nested percent-encoded URLs in query values, and
-    SendGrid-style click-tracking URLs whose `upn` parameter base64-encodes
-    the real destination URL.
-    """
     candidates: list[str] = []
 
     def add(value: str) -> None:
@@ -865,12 +818,10 @@ def _token_candidates_from_url(url: str, depth: int = 0) -> list[str]:
     parsed = urlparse(url)
     query = parse_qs(parsed.query)
 
-                                 
     for key in ("activation_token", "token", "code", "key", "t"):
         for value in query.get(key, []):
             add(value)
 
-                                                                           
     for value in query.get("upn", []):
         payloads = [value]
         if "." in value:
@@ -891,7 +842,6 @@ def _token_candidates_from_url(url: str, depth: int = 0) -> list[str]:
                     for tok in _token_candidates_from_url(nested, depth + 1):
                         add(tok)
 
-                                                              
     for values in query.values():
         for value in values:
             decoded_value = unquote(value)
@@ -901,7 +851,6 @@ def _token_candidates_from_url(url: str, depth: int = 0) -> list[str]:
                 for tok in _token_candidates_from_url(decoded_value, depth + 1):
                     add(tok)
 
-                                                                             
     segments = [unquote(seg) for seg in parsed.path.split("/") if seg]
     lowered = [seg.lower() for seg in segments]
     for i, seg in enumerate(lowered):
@@ -916,7 +865,6 @@ def _token_candidates_from_url(url: str, depth: int = 0) -> list[str]:
             if i + 1 < len(segments):
                 add(segments[i + 1])
 
-                                                                         
     for seg in segments:
         if len(seg) >= 16 and re.fullmatch(r"[A-Za-z0-9_\-]+", seg):
             add(seg)
@@ -925,20 +873,11 @@ def _token_candidates_from_url(url: str, depth: int = 0) -> list[str]:
 
 
 def extract_activation_token(link: str) -> str | None:
-    """Extract the best activation-token candidate from a Webshare URL."""
     candidates = _token_candidates_from_url(link)
     return candidates[0] if candidates else None
 
 
 def _resolve_activation_tokens(link: str, proxy_url: str = "") -> list[str]:
-    """Resolve an email activation link to real token candidate(s).
-
-    Follows the redirect chain manually (mail trackers -> dashboard activation
-    page), collecting token candidates from every hop's URL and body, so the
-    exact route shape (/activation/<token>/confirm/ vs
-    /activation/confirm/<token>/) doesn't matter. Also follows JS/meta-refresh
-    redirects used by some trackers.
-    """
     tokens: list[str] = []
 
     def add_tokens(new_tokens: list[str]) -> None:
@@ -975,7 +914,6 @@ def _resolve_activation_tokens(link: str, proxy_url: str = "") -> list[str]:
             current = next_url
             continue
 
-                                                                               
         next_url = None
         if body and len(body) < 200_000:
             match = re.search(
@@ -999,14 +937,6 @@ def _resolve_activation_tokens(link: str, proxy_url: str = "") -> list[str]:
 def activate_webshare(
     activation_url: str | list[str], api_token: str | None = None, proxy_url: str = ""
 ) -> str | None:
-    """Complete email verification through the documented API endpoint.
-
-    Accepts one link or a ranked list of links from the email. Each link is
-    resolved through its tracking redirects to real activation-token
-    candidate(s), and each candidate is tried (wrong guesses just return
-    400) until one succeeds. Returns the (possibly refreshed) API token on
-    success, otherwise None.
-    """
     links = [activation_url] if isinstance(activation_url, str) else list(activation_url)
     links = [link for link in links if link]
     if not links:
@@ -1050,7 +980,6 @@ def activate_webshare(
 
 
 def activation_status(api_token: str, proxy_url: str = "") -> bool | None:
-    """Return True if the account's email is verified, None if unknown."""
     try:
         resp = requests.get(
             ACTIVATION_STATUS_URL,
@@ -1071,26 +1000,14 @@ def activation_status(api_token: str, proxy_url: str = "") -> bool | None:
         return None
 
 
-                                                                    
-                                                                                
-                                  
-                                                                         
-DATA_DIR = Path(__file__).resolve().parent / "data"
-DATA_DIR.mkdir(exist_ok=True)
-
-PROXY_FILE = DATA_DIR / "proxy.txt"
-GENPROXY_FILE = DATA_DIR / "genproxy.txt"
-OLD_PROXIES_FILE = DATA_DIR / "proxies.txt"
-PROXIES_FILE = GENPROXY_FILE                                          
+PROXY_FILE = Path(__file__).with_name("proxy.txt")
+GENPROXY_FILE = Path(__file__).with_name("genproxy.txt")
+OLD_PROXIES_FILE = Path(__file__).with_name("proxies.txt")
+PROXIES_FILE = GENPROXY_FILE
 FREE_PROXY_COUNT = 10
 
 
 def _normalize_proxy_line(line: str) -> str:
-    """Normalize a proxy.txt line to a proxy URL ('' for blank/comment lines).
-
-    Accepts: http://user:pass@host:port, user:pass@host:port, host:port,
-    and host:port:user:pass.
-    """
     line = (line or "").strip()
     if not line or line.startswith("#"):
         return ""
@@ -1104,7 +1021,6 @@ def _normalize_proxy_line(line: str) -> str:
 
 
 def load_input_proxies(path: Path = PROXY_FILE) -> list[str]:
-    """Load generation proxies from proxy.txt (normalized, de-duplicated)."""
     if not path.exists():
         return []
     proxies: list[str] = []
@@ -1118,7 +1034,6 @@ def load_input_proxies(path: Path = PROXY_FILE) -> list[str]:
 
 
 def _migrate_old_proxies_file() -> None:
-    """One-time rename: preserve existing proxies.txt content into genproxy.txt."""
     try:
         if not GENPROXY_FILE.exists() and OLD_PROXIES_FILE.exists():
             import shutil
@@ -1130,18 +1045,10 @@ def _migrate_old_proxies_file() -> None:
 
 
 class GenProxyPool:
-    """Deal-out proxy allocation: every thread/account gets a NEW proxy.
-
-    next() deals each proxy.txt proxy exactly once - no repeats until every
-    proxy has been handed out - then the deck reshuffles for the next cycle
-    (skipping any marked bad). On throttle/dead-proxy the worker mark_bad()s
-    its proxy and next(exclude=current) deals the next unused one instead of
-    pausing everyone.
-    """
 
     def __init__(self, proxies):
         self._proxies = list(proxies or [])
-        self._deck = list(self._proxies)                              
+        self._deck = list(self._proxies)
         self._lock = threading.Lock()
         self._bad_until: dict[str, float] = {}
 
@@ -1155,11 +1062,6 @@ class GenProxyPool:
         return candidate != exclude and self._bad_until.get(candidate, 0.0) <= now
 
     def next(self, exclude: str = "") -> str:
-        """Deal the next unused proxy ('' when none usable besides exclude/bad).
-
-        When the deck runs out it reshuffles (second cycle), still skipping
-        the excluded and currently-bad proxies.
-        """
         with self._lock:
             if not self._proxies:
                 return ""
@@ -1167,7 +1069,6 @@ class GenProxyPool:
             for idx, candidate in enumerate(self._deck):
                 if self._usable(candidate, exclude, now):
                     return self._deck.pop(idx)
-                                                                            
             self._deck = [
                 p for p in self._proxies if self._usable(p, exclude, now)
             ]
@@ -1180,14 +1081,12 @@ class GenProxyPool:
 
 
 def _proxies_kwarg(proxy_url: str) -> dict:
-    """requests `proxies=` kwarg for one proxy URL ({} = direct)."""
     if not proxy_url:
         return {}
     return {"proxies": {"http": proxy_url, "https": proxy_url}}
 
 
 def fetch_webshare_proxies(api_token: str, proxy_url: str = "") -> list[dict]:
-    """Fetch the free proxy list from the Webshare API and return usable proxies."""
     resp = requests.get(
         f"{WEBSHARE_API_BASE}/proxy/list/?mode=direct&page=1&page_size=25",
         headers={
@@ -1207,15 +1106,14 @@ def fetch_webshare_proxies(api_token: str, proxy_url: str = "") -> list[dict]:
     return valid[:FREE_PROXY_COUNT]
 
 
-ACCOUNTS_FILE = DATA_DIR / "accounts.txt"
-EMPTYACC_FILE = DATA_DIR / "emptyacc.txt"                                                          
+ACCOUNTS_FILE = Path(__file__).with_name("accounts.txt")
+EMPTYACC_FILE = Path(__file__).with_name("emptyacc.txt")
 OLD_FETCHEDACC_FILE = Path(__file__).with_name("fetchedacc.txt")
-FETCHEDACC_FILE = EMPTYACC_FILE                                          
+FETCHEDACC_FILE = EMPTYACC_FILE
 _FILE_LOCK = threading.Lock()
 
 
 def _proxy_lines(proxies: list[dict]) -> list[str]:
-    """Format proxy dicts as `user:pass@host:port` lines."""
     lines: list[str] = []
     for p in proxies:
         host = str(p.get("proxy_address") or "").strip()
@@ -1232,18 +1130,12 @@ def _proxy_lines(proxies: list[dict]) -> list[str]:
 
 
 def save_proxies(proxies: list[dict], path: Path = PROXIES_FILE) -> int:
-    """Write proxies to a text file (overwrites), one per line."""
     lines = _proxy_lines(proxies)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(lines)
 
 
 def append_proxies(proxies: list[dict], path: Path = PROXIES_FILE) -> int:
-    """Append new proxies to the file (thread-safe, de-duplicated). Returns # added.
-
-    Existing lines in proxies.txt are always kept - this only pastes in
-    proxies that aren't already in the file.
-    """
     lines = _proxy_lines(proxies)
     with _FILE_LOCK:
         data = ""
@@ -1259,14 +1151,12 @@ def append_proxies(proxies: list[dict], path: Path = PROXIES_FILE) -> int:
 
 
 def append_account(email: str, token: str, path: Path = ACCOUNTS_FILE) -> None:
-    """Record a created account as `email token` (thread-safe)."""
     with _FILE_LOCK:
         with path.open("a", encoding="utf-8") as fh:
             fh.write(f"{email} {token}\n")
 
 
 def _parse_token_line(line: str) -> str:
-    """Extract a Webshare API token from a plain token or `email token` line."""
     line = line.strip()
     if not line or line.startswith("#"):
         return ""
@@ -1274,7 +1164,6 @@ def _parse_token_line(line: str) -> str:
 
 
 def load_saved_tokens(path: Path = ACCOUNTS_FILE) -> list[str]:
-    """Load de-duplicated API tokens from an accounts/tokens file."""
     if not path.exists():
         return []
     tokens: list[str] = []
@@ -1290,19 +1179,10 @@ def _prune_zero_proxy_accounts(
     accounts_path: Path = ACCOUNTS_FILE,
     fetched_path: Path = EMPTYACC_FILE,
 ) -> int:
-    """Move accounts whose token fetched 0 proxies out of accounts.txt.
-
-    Removed `email token` lines are archived (appended, de-duplicated) to
-    emptyacc.txt so dead accounts aren't retried on every reuse run. All
-    other accounts stay in accounts.txt for their next fetch. The rewrite
-    is atomic (temp file + replace), so remaining accounts can never be
-    lost/corrupted even on Ctrl+C. Returns how many lines were removed.
-    """
     zero = {str(t).strip() for t in zero_tokens if str(t).strip()}
     if not zero or not accounts_path.exists():
         return 0
     with _FILE_LOCK:
-                                                                        
         try:
             if not fetched_path.exists() and OLD_FETCHEDACC_FILE.exists() and fetched_path != OLD_FETCHEDACC_FILE:
                 import shutil
@@ -1342,20 +1222,12 @@ def _prune_zero_proxy_accounts(
                 fh.write(prefix + "\n".join(fresh) + "\n")
         return len(removed)
 
-                                                                                                      
-                                                                 
 SITEKEY_RE = re.compile(r"\b6[A-Za-z0-9_-]{39}\b")
 
 
 def fetch_captcha_details(
     siteurl: str, fallback_sitekey: str = WEBSHARE_SITEKEY, proxy_url: str = ""
 ) -> dict:
-    """Fetch the Webshare signup page with requests and extract the captcha sitekey.
-
-    Returns {"sitekey": ..., "siteurl": ...}. Falls back to the configured
-    sitekey if the static page HTML doesn't contain it (the signup page is a JS
-    app, so the key may only appear after scripts run).
-    """
     sitekey = fallback_sitekey
     source = "configured fallback"
     try:
@@ -1383,12 +1255,6 @@ def fetch_captcha_details(
     return {"sitekey": sitekey, "siteurl": siteurl}
 
 
-                                                                               
-                                                                                  
-                                                                                 
-                                                                              
-                                                                                  
-                                                                    
 CAPTCHA_CERT_PEM = """-----BEGIN CERTIFICATE-----
 MIIC8jCCAdqgAwIBAgIUSbhoxzeOn59F5Cg8ZuLSLaPwW4UwDQYJKoZIhvcNAQEL
 BQAwIDEeMBwGA1UEAwwVZGFzaGJvYXJkLndlYnNoYXJlLmlvMB4XDTI2MTIwNDA2
@@ -1438,7 +1304,6 @@ PFLdPeDeHrZ1DL4F7e85Ikw=
 
 
 def _find_chrome() -> Path | None:
-    """Locate the installed Google Chrome executable, or None."""
     import shutil
 
     candidates: list[Path] = []
@@ -1456,7 +1321,6 @@ def _find_chrome() -> Path | None:
 
 
 def _chrome_launch_args(chrome: Path, url: str, hostname: str) -> list[str]:
-    """Chrome args: small window, isolated profile, hostname mapped to 127.0.0.1."""
     import tempfile
 
     profile = Path(tempfile.gettempdir()) / f"webshare-captcha-chrome-{os.getpid()}-{threading.get_ident() % 100000}"
@@ -1476,12 +1340,6 @@ def _chrome_launch_args(chrome: Path, url: str, hostname: str) -> list[str]:
 
 
 def _open_small_chrome(url: str, hostname: str):
-    """Open *url* in a new small Chrome window (no automation).
-
-    Returns the Chrome Popen handle when Chrome was launched (so the caller
-    can terminate that window after the solve), True for other browsers,
-    False on failure.
-    """
     import subprocess
 
     chrome = _find_chrome()
@@ -1503,13 +1361,6 @@ def solve_captcha_in_html_tab(
     *,
     timeout: float = CAPTCHA_TAB_TIMEOUT,
 ) -> str:
-    """Show the reCAPTCHA in a small Chrome HTML tab and capture the token.
-
-    No browser automation: a tiny stdlib HTTP server on 127.0.0.1 serves a
-    page that renders the reCAPTCHA widget with the Webshare *sitekey*. The
-    tab is opened in a small Chrome window. When you solve the captcha, the
-    page POSTs the token back to this server; we return it and shut down.
-    """
     import json as _json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1595,7 +1446,7 @@ def solve_captcha_in_html_tab(
 </html>"""
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):              
+        def do_GET(self):
             if self.path.startswith("/favicon"):
                 self.send_response(204)
                 self.end_headers()
@@ -1607,7 +1458,7 @@ def solve_captcha_in_html_tab(
             self.end_headers()
             self.wfile.write(body)
 
-        def do_POST(self):              
+        def do_POST(self):
             length = int(self.headers.get("Content-Length", "0") or "0")
             raw = self.rfile.read(length) if length > 0 else b""
             token = ""
@@ -1626,14 +1477,11 @@ def solve_captcha_in_html_tab(
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, fmt, *args):              
+        def log_message(self, fmt, *args):
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
-                                                                              
-                                                                         
-                                                                        
     hostname = urlparse(siteurl).hostname or "dashboard.webshare.io"
     try:
         import ssl as _ssl
@@ -1667,8 +1515,6 @@ def solve_captcha_in_html_tab(
                 f"Timed out waiting for the captcha to be solved in the tab ({timeout}s)"
             )
     finally:
-                                                                            
-                                                                              
         if chrome_proc is not None and hasattr(chrome_proc, "terminate"):
             try:
                 chrome_proc.terminate()
@@ -1691,16 +1537,9 @@ def solve_captcha_in_html_tab(
     return token
 
 
-                                                                
 def get_captcha_token(
     sitekey: str, siteurl: str, label: str = "", timeout: float | None = None
 ) -> str:
-    """Solve one captcha (manual tab / NopeCHA / manual override).
-
-    SharedCaptchaProvider reuses the returned token for later accounts and
-    only solves again after Webshare rejects it as invalid (see below).
-    `timeout` bounds the solve so a stuck tab cannot hang a worker forever.
-    """
     if timeout is None:
         timeout = CAPTCHA_TAB_TIMEOUT
     tag = f"[{label}] " if label else ""
@@ -1728,13 +1567,6 @@ def get_captcha_token(
 
 
 class SharedCaptchaProvider:
-    """Solve the captcha once, then reuse the same token for every account.
-
-    Only when a registration comes back with an invalid/expired captcha does
-    the caller invalidate() the token, and the next get() pops a fresh captcha
-    tab. A lock ensures parallel threads share a single solve instead of each
-    opening its own tab.
-    """
 
     def __init__(self, sitekey: str, siteurl: str):
         self.sitekey = sitekey
@@ -1749,7 +1581,6 @@ class SharedCaptchaProvider:
             return self._token
         if timeout is None:
             timeout = CAPTCHA_TAB_TIMEOUT
-                                                                            
         if not self._lock.acquire(timeout=max(1.0, float(timeout) + 5)):
             raise TimeoutError("captcha solve stuck (another thread is solving) - skipping")
         try:
@@ -1764,14 +1595,12 @@ class SharedCaptchaProvider:
             self._lock.release()
 
     def invalidate(self, token: str) -> None:
-        """Drop the cached token (only if it's still the cached one)."""
         with self._lock:
             if self._token == token:
                 self._token = ""
 
 
 def _is_captcha_invalid(response_text: str) -> bool:
-    """True if a registration error says the captcha token was rejected."""
     text = (response_text or "").lower()
     if "captcha" not in text and "recaptcha" not in text:
         return False
@@ -1790,7 +1619,6 @@ def _is_captcha_invalid(response_text: str) -> bool:
 
 
 def _throttle_wait_seconds(resp) -> int | None:
-    """Extract Webshare's throttle wait (seconds) from a 429 response."""
     headers = getattr(resp, "headers", {}) or {}
     retry_after = None
     try:
@@ -1810,13 +1638,6 @@ def _throttle_wait_seconds(resp) -> int | None:
 
 
 class ThrottleGate:
-    """Shared pause shared by all registration threads after a Webshare 429.
-
-    Webshare throttles the register endpoint per IP ("Request was throttled.
-    Expected available in N seconds"). Instead of every thread hammering it
-    (which extends the throttle), the first 429 trips the gate and all
-    workers wait here until it clears, then resume automatically.
-    """
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -1858,16 +1679,6 @@ def create_one_account(
     proxy_url: str = "",
     proxy_pool: GenProxyPool | None = None,
 ) -> str:
-    """Create + verify one Webshare account (worker). Returns its API token.
-
-    Egress (mail.tm + Webshare) goes through this worker's proxy from
-    proxy.txt. On any throttle (mail.tm/Webshare 429) or dead proxy, the
-    proxy is marked bad and the worker immediately rotates to the next proxy
-    and retries; the shared gate/direct is only a fallback. A per-account
-    deadline (ACCOUNT_TIME_BUDGET) caps every wait - an account stuck longer
-    than that is skipped cleanly instead of hanging the pipeline. The shared
-    captcha token is reused until Webshare rejects it as invalid.
-    """
     label = f"{idx}/{total}" if total and total > 0 else f"#{idx}"
     provider = captcha_provider or SharedCaptchaProvider(sitekey, siteurl)
     gate = throttle_gate or ThrottleGate()
@@ -1895,7 +1706,6 @@ def create_one_account(
     mail_proxy = proxy_url
 
     def _rotate(reason: str) -> bool:
-        """Switch this worker to the pool's next proxy. True if switched."""
         nonlocal proxy_url, mail_proxy
         if pool is None:
             return False
@@ -1915,15 +1725,14 @@ def create_one_account(
     log(label, "START", f"Creating account via {_proxy_host_label(proxy_url)}...", "34")
     mail = None
     try:
-                                                                              
         log(label, "MAIL", f"Creating mailbox via {_proxy_host_label(mail_proxy)} (mail.tm -> orvion -> meowmail fallback)...", "35")
         mail, email, proxy_url, mail_proxy, provider_name = _create_mailbox(label, proxy_url, pool, deadline)
         log(label, "MAIL", f"Mailbox via {provider_name}: {email}", "35")
 
-                                                                            
         reg_data = None
         invalid_attempts = 0
         tries = 0
+        net_retries = 0
         while True:
             _check("REGISTER")
             gate.wait_turn(label, deadline=deadline)
@@ -1944,7 +1753,7 @@ def create_one_account(
                         "marketing_email_accepted": False,
                     },
                     headers={"Accept": "application/json"},
-                    timeout=REQUEST_TIMEOUT,
+                    timeout=REGISTER_TIMEOUT,
                     **_proxies_kwarg(proxy_url),
                 )
             except requests.RequestException as e:
@@ -1957,6 +1766,19 @@ def create_one_account(
                     proxy_url = ""
                     mail_proxy = ""
                     continue
+                if net_retries < len(REGISTER_RETRY_DELAYS):
+                    wait = REGISTER_RETRY_DELAYS[net_retries]
+                    if _left() > wait + 1:
+                        net_retries += 1
+                        log(
+                            label,
+                            "WARN",
+                            f"Registration request error ({_short(e, 80)}); "
+                            f"retrying in {wait}s (retry {net_retries}/{len(REGISTER_RETRY_DELAYS)})...",
+                            "33",
+                        )
+                        time.sleep(wait)
+                        continue
                 raise RuntimeError(f"registration request error: {e}") from e
             if reg_resp.status_code == 200:
                 try:
@@ -1974,7 +1796,6 @@ def create_one_account(
                     log(label, "WARN", "Throttled on that proxy - retrying via new proxy...", "33")
                     continue
                 gate.trip(wait)
-                                                                                 
                 provider.invalidate(captcha_token)
                 log(
                     label,
@@ -2000,7 +1821,6 @@ def create_one_account(
             raise RuntimeError(f"registration response had no token: {reg_data}")
         log(label, "REGISTER", f"Registered - API token {webshare_token[:20]}...", "36")
 
-                                                                               
         _check("VERIFY")
         mail_timeout = max(1.0, min(float(MAIL_TIMEOUT), _left()))
         log(label, "VERIFY", f"Waiting for verification email (up to {mail_timeout:.0f}s)...", "32")
@@ -2011,7 +1831,7 @@ def create_one_account(
 
         try:
             message, full_msg = _fetch_verification_mail(mail)
-        except requests.RequestException as e:
+        except (requests.RequestException, MailServiceError) as e:
             if pool is not None and mail_proxy:
                 pool.mark_bad(mail_proxy, 300)
             nxt = pool.next(exclude=mail_proxy) if pool is not None else ""
@@ -2029,7 +1849,7 @@ def create_one_account(
                 mail = new_client
                 mail_proxy = ""
             else:
-                raise RuntimeError(f"mail.tm polling failed: {_short(e, 200)}") from e
+                raise RuntimeError(f"mail polling failed: {_short(e, 200)}") from e
             message, full_msg = _fetch_verification_mail(mail)
 
         log(label, "VERIFY", f"Email received: {message.get('subject', '')}", "32")
@@ -2062,18 +1882,11 @@ def create_one_account(
 def fetch_proxies_for_token(
     token: str, label: str = "", proxy_url: str = "", proxy_pool: GenProxyPool | None = None
 ) -> int:
-    """Fetch one account's free proxies and append new ones to genproxy.txt.
-
-    On throttle (429) or a dead proxy, rotates to the pool's next proxy and
-    retries immediately; direct is the last resort. Returns fetched count.
-    """
     pool = proxy_pool
     cur = proxy_url or (pool.next() if pool is not None else "")
     log(label, "PROXY", f"Fetching proxies via {_proxy_host_label(cur)}...", "34")
     proxies = None
     last_err = None
-                                                                           
-                                                                  
     fetch_deadline = time.monotonic() + 60
     attempt = 0
     while proxies is None:
@@ -2119,8 +1932,6 @@ def fetch_proxies_for_token(
         raise RuntimeError(f"proxy fetch failed: {_short(last_err, 160)}")
     added = append_proxies(proxies)
     log(label, "PROXY", f"Added {added} new proxies -> {GENPROXY_FILE.name}", "34")
-                                                                          
-                                                                            
     return len(proxies)
 
 
@@ -2138,7 +1949,6 @@ def parse_args(argv=None):
 
 
 def _prompt_int(question: str, default: int, minimum: int, maximum: int | None = None) -> int:
-    """Ask for an integer (Enter = default); re-ask on invalid input."""
     while True:
         try:
             raw = input(question).strip()
@@ -2158,11 +1968,6 @@ def _prompt_int(question: str, default: int, minimum: int, maximum: int | None =
 
 
 def _run_batch(worker_fn, jobs: list[tuple], workers: int) -> list:
-    """Run worker_fn(*job) for each job in parallel; return successful results.
-
-    On Ctrl+C (KeyboardInterrupt in the main thread), pending futures are
-    cancelled without waiting and the interrupt propagates to the caller.
-    """
     ex = ThreadPoolExecutor(max_workers=max(1, workers))
     futures = {ex.submit(worker_fn, *job): job for job in jobs}
     results: list = []
@@ -2180,14 +1985,6 @@ def _run_batch(worker_fn, jobs: list[tuple], workers: int) -> list:
 
 
 def _run_pipeline(total_accounts, workers, sitekey, siteurl, provider, gate, gen_proxies):
-    """Streaming create+fetch pipeline: workers never idle waiting for a batch.
-
-    As soon as one account finishes, its proxy fetch is queued *and* the next
-    account creation starts immediately - so one slow account (captcha wait,
-    slow email, throttle pause) no longer stalls the whole batch. This was
-    the main 'stuck after a few accounts' cause.
-    Returns (created_tokens, failures). Ctrl+C cancels pending work at once.
-    """
     pool = gen_proxies if isinstance(gen_proxies, GenProxyPool) else GenProxyPool(gen_proxies or [])
     ex = ThreadPoolExecutor(max_workers=max(1, workers))
     pending: dict = {}
@@ -2197,15 +1994,12 @@ def _run_pipeline(total_accounts, workers, sitekey, siteurl, provider, gate, gen
     next_idx = 1
 
     def _submit_create(i: int) -> None:
-                                                                            
         assigned = pool.next()
         proxy_by_idx[i] = assigned
         fut = ex.submit(create_one_account, i, total_accounts, sitekey, siteurl, provider, gate, assigned, pool)
         pending[fut] = ("create", i)
 
     def _submit_fetch(tok: str, idx_hint: int) -> None:
-                                                                       
-                                                                     
         fut = ex.submit(fetch_proxies_for_token, tok, f"new #{len(created)}", proxy_by_idx.get(idx_hint, ""), pool)
         pending[fut] = ("fetch", tok)
 
@@ -2239,14 +2033,6 @@ def _run_pipeline(total_accounts, workers, sitekey, siteurl, provider, gate, gen
 
 
 def run_interactive(threads: int, total_accounts: int = 0) -> int:
-    """Streaming generation until `total_accounts` attempted (0 = Ctrl+C stops).
-
-    One shared captcha token is reused for all accounts; a fresh captcha tab
-    is solved only when Webshare rejects the token as invalid. New proxies
-    are appended to genproxy.txt (existing lines always kept) and saved as
-    each account finishes, so Ctrl+C never loses finished work. Account
-    tokens are likewise saved to accounts.txt as each account verifies.
-    """
     gen_proxies = load_input_proxies()
     if RECAPTCHA_TOKEN.strip():
         print("[!] Warning: fixed RECAPTCHA_TOKEN is single-use; "
@@ -2284,39 +2070,10 @@ def run_interactive(threads: int, total_accounts: int = 0) -> int:
     return 0
 
 
-def _set_console_title(title: str) -> None:
-    if os.name == "nt":
-        try:
-            import ctypes
-            ctypes.windll.kernel32.SetConsoleTitleW(title)
-            return
-        except Exception:
-            pass
-    sys.stdout.write(f"\033]0;{title}\007")
-    sys.stdout.flush()
-
-
 def main(argv=None) -> int:
-    _set_console_title("Avnish | Webshare Gen")
-    print(
-        r"""
- __        __   _         _                      ____            
- \ \      / /__| |__  ___| |__   __ _ _ __ ___  / ___| ___ _ __  
-  \ \ /\ / / _ \ '_ \/ __| '_ \ / _` | '__/ _ \| |  _ / _ \ '_ \ 
-   \ V  V /  __/ |_) \__ \ | | | (_| | | |  __/| |_| |  __/ | | |
-    \_/\_/ \___|_.__/|___/_| |_|\__,_|_|  \___| \____|\___|_| |_|
-                                                                 
-  by Avnish7567
-  GitHub  : https://github.com/avnish7567
-  Discord : https://discord.gg/vMyeqaewnC
-"""
-    )
     args = parse_args(argv)
     _migrate_old_proxies_file()
 
-                                                                              
-                                                                          
-                                                                                  
     if argv is None and len(sys.argv) <= 1 and sys.stdin.isatty():
         try:
             accounts = _prompt_int(
@@ -2334,7 +2091,6 @@ def main(argv=None) -> int:
 
     count = max(1, args.count)
 
-                                                                                  
     tokens: list[str] = []
     if args.token.strip():
         tokens = [args.token.strip()]
@@ -2374,9 +2130,6 @@ def main(argv=None) -> int:
                     fetched = fut.result()
                     ok += 1
                     if fetched == 0:
-                                                                           
-                                                                             
-                                                                         
                         removed = _prune_zero_proxy_accounts([tok])
                         if removed:
                             log(
@@ -2397,7 +2150,6 @@ def main(argv=None) -> int:
         log("", "DONE", f"{ok}/{len(tokens)} tokens fetched | proxies -> {GENPROXY_FILE.name} | empty accounts -> {EMPTYACC_FILE.name}", "1;32")
         return 0 if ok else 1
 
-                                                      
     gen_proxies = load_input_proxies()
     if RECAPTCHA_TOKEN.strip():
         if count > 1:
@@ -2443,4 +2195,3 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
